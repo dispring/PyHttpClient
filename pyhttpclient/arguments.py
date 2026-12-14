@@ -1,6 +1,7 @@
 import argparse
 import math
 import re
+from os.path import abspath
 from pathlib import Path
 
 
@@ -53,4 +54,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "-o", "--output", type=Path, help="save the response body to this file",
     )
-    return parser.parse_args()
+    parser.add_argument(
+        "--cookie-jar", type=Path, help="load and save cookies in this file",
+    )
+    args = parser.parse_args()
+    if args.output and args.cookie_jar:
+        if Path(abspath(args.output)) == Path(abspath(args.cookie_jar)):
+            parser.error("--output and --cookie-jar require different files")
+    return args

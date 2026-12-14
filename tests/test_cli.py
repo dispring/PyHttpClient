@@ -9,6 +9,18 @@ import pytest
 
 class ServerHandler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/set-cookie":
+            self.send_response(204)
+            self.send_header("Set-Cookie", "session=abc; Path=/cookies")
+            self.end_headers()
+            return
+
+        if self.path in {"/cookies", "/outside"}:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(self.headers.get("Cookie", "").encode("ascii"))
+            return
+
         if self.path == "/slow":
             time.sleep(1)
             return
@@ -169,3 +181,47 @@ def test_reports_timeout_outside_system_range(server_url):
     assert result.returncode == 1, result.stderr
     assert b"timeout is too large" in result.stderr
     assert b"Traceback" not in result.stderr
+
+
+def test_persists_cookies_and_respects_their_path(server_url, tmp_path):
+    jar = tmp_path / "cookies.txt"
+    result = run_client(f"{server_url}/set-cookie", "--cookie-jar", jar)
+    assert result.returncode == 0, result.stderr
+    assert jar.is_file()
+
+    matching = run_client(f"{server_url}/cookies", "--cookie-jar", jar)
+    assert matching.returncode == 0, matching.stderr
+    assert matching.stdout == b"session=abc"
+
+    outside = run_client(f"{server_url}/outside", "--cookie-jar", jar)
+    assert outside.returncode == 0, outside.stderr
+    assert outside.stdout == b""
+
+
+def test_sends_manual_cookie(server_url):
+    result = run_client(f"{server_url}/cookies", "-H", "Cookie: session=manual")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == b"session=manual"
+
+
+def test_reports_corrupt_cookie_file(server_url, tmp_path):
+    jar = tmp_path / "cookies.txt"
+    jar.write_text("invalid cookies", encoding="utf-8")
+
+    result = run_client(f"{server_url}/cookies", "--cookie-jar", jar)
+
+    assert result.returncode == 1, result.stderr
+    assert b"cookies.txt" in result.stderr
+    assert b"Traceback" not in result.stderr
+    assert jar.read_text(encoding="utf-8") == "invalid cookies"
+
+
+def test_requires_separate_cookie_and_output_files(server_url, tmp_path):
+    path = tmp_path / "combined"
+
+    result = run_client(server_url, "--cookie-jar", path, "--output", path)
+
+    assert result.returncode == 2, result.stderr
+    assert b"--output and --cookie-jar require different files" in result.stderr
+    assert not path.exists()

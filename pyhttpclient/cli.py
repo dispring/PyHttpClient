@@ -12,7 +12,14 @@ def main() -> int:
     body = args.data.encode("utf-8") if args.data is not None else None
 
     try:
-        response = send_request(args.method, args.url, body, dict(args.header), args.timeout)
+        response = send_request(
+            args.method,
+            args.url,
+            body=body,
+            headers=dict(args.header),
+            timeout=args.timeout,
+            cookie_jar=args.cookie_jar,
+        )
         write_body(response.content, args.output)
         response.raise_for_status()
     except Timeout:
