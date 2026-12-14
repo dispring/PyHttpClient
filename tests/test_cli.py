@@ -1,6 +1,7 @@
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -8,6 +9,16 @@ import pytest
 
 class ServerHandler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/slow":
+            time.sleep(1)
+            return
+
+        if self.path == "/binary":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"\x00\xff\r\n")
+            return
+
         if self.path == "/hello?name=cli":
             self.send_response(200)
             self.end_headers()
@@ -106,3 +117,55 @@ def test_rejects_malformed_request_options(option, value, message):
 
     assert result.returncode == 2, result.stderr
     assert message in result.stderr
+
+
+def test_saves_binary_response(server_url, tmp_path):
+    output = tmp_path / "response.bin"
+    output.write_bytes(b"old content")
+
+    result = run_client(f"{server_url}/binary", "-o", output)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == b""
+    assert output.read_bytes() == b"\x00\xff\r\n"
+
+
+def test_reports_unwritable_output(server_url, tmp_path):
+    directory = tmp_path / "directory"
+    directory.mkdir()
+
+    result = run_client(f"{server_url}/binary", "--output", directory)
+
+    assert result.returncode == 1, result.stderr
+    assert result.stdout == b""
+    assert b"Error:" in result.stderr
+    assert b"Traceback" not in result.stderr
+    assert list(tmp_path.iterdir()) == [directory]
+
+
+def test_timeout_preserves_existing_output(server_url, tmp_path):
+    output = tmp_path / "response.bin"
+    output.write_bytes(b"old content")
+
+    result = run_client(f"{server_url}/slow", "-t", "0.1", "-o", output)
+
+    assert result.returncode == 1, result.stderr
+    assert b"timed out" in result.stderr
+    assert b"Traceback" not in result.stderr
+    assert output.read_bytes() == b"old content"
+
+
+@pytest.mark.parametrize("timeout", ["0", "-1", "nan", "inf", "abc"])
+def test_rejects_invalid_timeout(timeout):
+    result = run_client("bad-url", "--timeout", timeout)
+
+    assert result.returncode == 2, result.stderr
+    assert b"timeout must be a positive, finite number" in result.stderr
+
+
+def test_reports_timeout_outside_system_range(server_url):
+    result = run_client(server_url, "--timeout", "1e100")
+
+    assert result.returncode == 1, result.stderr
+    assert b"timeout is too large" in result.stderr
+    assert b"Traceback" not in result.stderr

@@ -1,5 +1,7 @@
 import argparse
+import math
 import re
+from pathlib import Path
 
 
 HTTP_TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
@@ -21,6 +23,17 @@ def parse_header(value: str) -> tuple[str, str]:
     return name.lower(), content.strip(" \t")
 
 
+def parse_timeout(value: str) -> float:
+    message = "timeout must be a positive, finite number"
+    try:
+        seconds = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(message) from error
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise argparse.ArgumentTypeError(message)
+    return seconds
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Send an HTTP request.")
     parser.add_argument("url", help="URL starting with http:// or https://")
@@ -32,5 +45,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "-H", "--header", type=parse_header, action="append", default=[],
         help="request header in 'Name: Value' format (repeatable)",
+    )
+    parser.add_argument(
+        "-t", "--timeout", type=parse_timeout, default=10.0,
+        help="connection and read timeout in seconds (default: %(default)g)",
+    )
+    parser.add_argument(
+        "-o", "--output", type=Path, help="save the response body to this file",
     )
     return parser.parse_args()
