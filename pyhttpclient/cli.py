@@ -1,18 +1,17 @@
-import argparse
 import sys
 
 from requests import RequestException
 
-from .client import get
+from .arguments import parse_args
+from .client import send_request
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Send an HTTP request.")
-    parser.add_argument("url", help="URL starting with http:// or https://")
-    args = parser.parse_args()
+    args = parse_args()
+    body = args.data.encode("utf-8") if args.data is not None else None
 
     try:
-        response = get(args.url)
+        response = send_request(args.method, args.url, body, dict(args.header))
         sys.stdout.buffer.write(response.content)
         sys.stdout.buffer.flush()
         response.raise_for_status()

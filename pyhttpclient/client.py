@@ -1,5 +1,7 @@
 import requests
 
 
-def get(url: str) -> requests.Response:
-    return requests.get(url, timeout=10)
+def send_request(
+    method: str, url: str, body: bytes | None, headers: dict[str, str]
+) -> requests.Response:
+    return requests.request(method, url, data=body, headers=headers, timeout=10)

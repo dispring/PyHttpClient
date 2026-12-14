@@ -5,13 +5,16 @@
 ```sh
 python -m pip install -r requirements.txt
 python -m pyhttpclient https://example.com
+python -m pyhttpclient https://example.com -X POST -H "Content-Type: text/plain" -d "hello"
 ```
 
-Клиент отправляет GET-запрос и выводит тело ответа в стандартный вывод.
+Метод по умолчанию — GET. `-d` передаёт тело запроса в UTF-8.
+Флаг `-H` можно повторять для нескольких заголовков. Для одного имени берётся последнее значение.
+Тело ответа выводится в stdout.
 Сетевые ошибки и статусы HTTP 4xx/5xx выводятся в stderr, код завершения — 1.
 
 Запуск тестов:
 
 ```sh
-python -m unittest discover -s tests -v
+python -m pytest
 ```
