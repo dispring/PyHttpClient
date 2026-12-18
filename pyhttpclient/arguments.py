@@ -1,8 +1,10 @@
 import argparse
+import base64
 import math
 import re
-from os.path import abspath
 from pathlib import Path
+
+from .files import same_file
 
 
 HTTP_TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
@@ -35,9 +37,16 @@ def parse_timeout(value: str) -> float:
     return seconds
 
 
+def parse_auth(value: str) -> str:
+    if ":" not in value:
+        raise argparse.ArgumentTypeError("expected credentials in 'USER:PASSWORD' format")
+    encoded = base64.b64encode(value.encode("utf-8")).decode("ascii")
+    return f"Basic {encoded}"
+
+
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Send an HTTP request.")
-    parser.add_argument("url", help="URL starting with http:// or https://")
+    parser = argparse.ArgumentParser(description="Send HTTP requests or connect to a WebSocket.")
+    parser.add_argument("urls", nargs="+", metavar="url", help="HTTP(S) or WS(S) URL(s)")
     parser.add_argument(
         "-X", "--method", type=parse_method, default="GET",
         help="HTTP method (default: GET)",
@@ -57,8 +66,20 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--cookie-jar", type=Path, help="load and save cookies in this file",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "-u", "--user", "--auth", type=parse_auth, metavar="USER:PASSWORD",
+        help="HTTP Basic authentication",
+    )
+    args = parser.parse_intermixed_args()
+    if args.output and len(args.urls) != 1:
+        parser.error("--output requires a single URL")
     if args.output and args.cookie_jar:
-        if Path(abspath(args.output)) == Path(abspath(args.cookie_jar)):
+        try:
+            collision = same_file(args.output, args.cookie_jar)
+        except (OSError, RuntimeError) as error:
+            parser.error(f"cannot compare --output and --cookie-jar: {error}")
+        if collision:
             parser.error("--output and --cookie-jar require different files")
+    if args.user and "authorization" in dict(args.header):
+        parser.error("--user and an Authorization header cannot be combined")
     return args

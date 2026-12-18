@@ -1,13 +1,23 @@
 import sys
+from collections.abc import AsyncIterable
 from pathlib import Path
+from typing import BinaryIO
 
+from .cookies import reject_cookie_output
 from .files import temporary_path_for
 
 
-def write_body(body: bytes, destination: Path | None) -> None:
+async def write_chunks(chunks: AsyncIterable[bytes], stream: BinaryIO) -> None:
+    async for chunk in chunks:
+        stream.write(chunk)
+        stream.flush()
+
+
+async def write_body(chunks: AsyncIterable[bytes], destination: Path | None) -> None:
     if destination is not None:
         with temporary_path_for(destination) as temporary_path:
-            temporary_path.write_bytes(body)
+            with temporary_path.open("wb") as stream:
+                await write_chunks(chunks, stream)
+            reject_cookie_output(destination)
     else:
-        sys.stdout.buffer.write(body)
-        sys.stdout.buffer.flush()
+        await write_chunks(chunks, sys.stdout.buffer)
